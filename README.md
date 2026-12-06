@@ -1,12 +1,12 @@
-# Fena Orders API (local backend)
+# Fena Orders API (local full-stack project)
 
-A local Express API for the Orders module in the Fena full-stack assessment. It uses Sequelize models over SQLite and loads sample customers and products whenever the server starts.
+A local React and Express application for the Orders module in the Fena full-stack assessment. The API uses Sequelize models over SQLite and loads sample customers and products whenever the server starts.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    Client["Local client / curl"] -->|"HTTP JSON"| API["Express Orders API"]
+    Client["React web app / curl"] -->|"HTTP JSON"| API["Express Orders API"]
     API -->|"Sequelize"| DB[("SQLite in memory")]
     Workers["Expiry and email workers"] -->|"Poll and update"| DB
     API -->|"Payment transaction + outbox row"| DB
@@ -28,14 +28,19 @@ npm install
 npm run dev
 ```
 
-The API listens at `http://localhost:3001`. On each startup it creates a fresh in-memory SQLite database, synchronises the Sequelize models, and loads `data/customers.json` and `data/products.json`. Restarting the process resets the database and all local orders.
+Open the web app at `http://localhost:5173`. Vite serves React and proxies `/api` requests to the Express API at `http://localhost:3001`. On each startup the API creates a fresh in-memory SQLite database, synchronises the Sequelize models, and loads `data/customers.json` and `data/products.json`. Restarting the process resets the database and all local orders.
 
-For a compiled run:
+The dev server binds to `0.0.0.0` so you can also open it on a phone connected to the same Wi-Fi: use the laptop's local network IP with port `5173` (for example, `http://192.168.1.20:5173`). The laptop firewall must allow local network connections to that port. The phone's API requests use the same Vite proxy, so port `3001` does not need to be exposed separately.
+
+The UI includes the product catalogue, customer email field, basket and coupon entry, order history and detail, payment success/failure simulation, full refund action, expiry countdown, and email retry simulator. On phones, the basket opens as a bottom sheet and Shop/Orders navigation stays at the bottom of the screen.
+
+To compile the API and frontend assets:
 
 ```bash
 npm run build
-npm start
 ```
+
+`npm start` starts only the compiled Express API; use `npm run dev` for the full interactive local app.
 
 Optional: copy `.env.example` to `.env` and adjust the port, expiry window, or VAT rates.
 
@@ -115,4 +120,5 @@ src/models.ts  Sequelize models and associations
 src/orderService.ts  order, payment, stock, refund, and expiry rules
 src/workers.ts background expiry and email-outbox workers
 src/server.ts startup and graceful shutdown
+client/        React app, responsive styles, and Vite configuration
 ```
