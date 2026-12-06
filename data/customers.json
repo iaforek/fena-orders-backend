@@ -1,0 +1,37 @@
+[
+  {
+    "id": "cust-ana-001",
+    "name": "Ana Murphy",
+    "email": "ana@example.test",
+    "deliveryCountry": "GB",
+    "orderCurrency": "GBP",
+    "completedOrdersCount": 3,
+    "abandonedOrdersCount": 1,
+    "discountCoupons": [
+      { "code": "WELCOME10", "expired": false, "discountPercentage": 10, "category": null },
+      { "code": "FURNITURE15", "expired": false, "discountPercentage": 15, "category": "furniture" }
+    ]
+  },
+  {
+    "id": "cust-liam-002",
+    "name": "Liam Byrne",
+    "email": "liam@example.test",
+    "deliveryCountry": "IE",
+    "orderCurrency": "EUR",
+    "completedOrdersCount": 1,
+    "abandonedOrdersCount": 0,
+    "discountCoupons": [
+      { "code": "TECH5", "expired": false, "discountPercentage": 5, "category": "electronics" }
+    ]
+  },
+  {
+    "id": "cust-mia-003",
+    "name": "Mia Campbell",
+    "email": "mia@example.test",
+    "deliveryCountry": "GB",
+    "orderCurrency": "GBP",
+    "completedOrdersCount": 0,
+    "abandonedOrdersCount": 0,
+    "discountCoupons": []
+  }
+]

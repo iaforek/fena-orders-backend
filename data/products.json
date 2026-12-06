@@ -1,0 +1,47 @@
+[
+  {
+    "id": "prod-chair-001",
+    "name": "Oak dining chair",
+    "shortDescription": "Solid oak dining chair with a natural finish.",
+    "inStock": 12,
+    "allowSellingWhenOutOfStock": false,
+    "category": "furniture",
+    "priceList": { "gbpMinor": 12999, "eurMinor": 14999 }
+  },
+  {
+    "id": "prod-desk-002",
+    "name": "Compact writing desk",
+    "shortDescription": "A small desk for a home office.",
+    "inStock": 4,
+    "allowSellingWhenOutOfStock": false,
+    "category": "furniture",
+    "priceList": { "gbpMinor": 18950, "eurMinor": 21950 }
+  },
+  {
+    "id": "prod-headphones-003",
+    "name": "Wireless headphones",
+    "shortDescription": "Over-ear headphones with Bluetooth connectivity.",
+    "inStock": 0,
+    "allowSellingWhenOutOfStock": true,
+    "category": "electronics",
+    "priceList": { "gbpMinor": 7999, "eurMinor": 8999 }
+  },
+  {
+    "id": "prod-lamp-004",
+    "name": "LED desk lamp",
+    "shortDescription": "Adjustable LED lamp with three brightness levels.",
+    "inStock": 25,
+    "allowSellingWhenOutOfStock": false,
+    "category": "electronics",
+    "priceList": { "gbpMinor": 3499, "eurMinor": 3999 }
+  },
+  {
+    "id": "prod-mug-005",
+    "name": "Ceramic mug",
+    "shortDescription": "A simple glazed ceramic mug.",
+    "inStock": 40,
+    "allowSellingWhenOutOfStock": false,
+    "category": null,
+    "priceList": { "gbpMinor": 1200, "eurMinor": 1399 }
+  }
+]
