@@ -1,9 +1,12 @@
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { HttpError, badRequest, notFound } from './errors';
-import { currentCustomer, login, logout, requireAuth, tokenFromRequest } from './auth';
 import {
-  createOrder, getOrder, listDemoCustomers, listOrders, listProducts,
+  adminLogin, adminLogout, currentAdmin, currentCustomer, login, logout,
+  requireAdmin, requireAuth, tokenFromRequest,
+} from './auth';
+import {
+  createOrder, getOrder, listAllCustomers, listAllOrders, listDemoCustomers, listOrders, listProducts,
   recordPaymentAttempt, requestFullRefund,
 } from './orderService';
 import { simulateNextEmailFailures } from './workers';
@@ -31,6 +34,21 @@ app.post('/api/auth/logout', requireAuth, (req, res) => {
   logout(tokenFromRequest(req));
   res.status(204).end();
 });
+
+app.post('/api/admin/login', asyncHandler(async (req, res) => {
+  res.json(await adminLogin(req.body?.email, req.body?.password));
+}));
+app.get('/api/admin/me', requireAdmin, asyncHandler(async (req, res) => {
+  res.json(await currentAdmin(req.adminAuth!));
+}));
+app.post('/api/admin/logout', requireAdmin, (req, res) => {
+  adminLogout(tokenFromRequest(req));
+  res.status(204).end();
+});
+app.get('/api/admin/customers', requireAdmin, asyncHandler(async (_req, res) => res.json(await listAllCustomers())));
+app.get('/api/admin/orders', requireAdmin, asyncHandler(async (_req, res) => res.json(await listAllOrders())));
+app.get('/api/admin/orders/:id', requireAdmin, asyncHandler(async (req, res) => res.json(await getOrder(routeId(req.params.id)))));
+app.get('/api/admin/products', requireAdmin, asyncHandler(async (_req, res) => res.json(await listProducts())));
 
 app.post('/api/orders', requireAuth, asyncHandler(async (req, res) => {
   const order = await createOrder(req.body, req.auth!.customerId);

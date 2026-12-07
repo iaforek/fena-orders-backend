@@ -1,4 +1,4 @@
-import type { ApiError, AuthResponse, Customer, Order, Product } from './types';
+import type { Admin, AdminAuthResponse, ApiError, AuthResponse, Customer, Order, Product } from './types';
 
 async function request<T>(url: string, init?: RequestInit, token?: string): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -27,4 +27,11 @@ export const api = {
   refund: (id: string, token: string) => request<Order>(`/api/orders/${id}/refunds`, { method: 'POST', body: '{}' }, token),
   simulateEmailFailures: (count: number, token: string) =>
     request<{ nextDeliveryFailures: number }>('/api/simulator/email-failures', { method: 'POST', body: JSON.stringify({ count }) }, token),
+  adminLogin: (email: string, password: string) => request<AdminAuthResponse>('/api/admin/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  adminMe: (token: string) => request<Admin>('/api/admin/me', undefined, token),
+  adminLogout: (token: string) => request<void>('/api/admin/logout', { method: 'POST' }, token),
+  adminCustomers: (token: string) => request<Customer[]>('/api/admin/customers', undefined, token),
+  adminOrders: (token: string) => request<Order[]>('/api/admin/orders', undefined, token),
+  adminOrder: (id: string, token: string) => request<Order>(`/api/admin/orders/${id}`, undefined, token),
+  adminProducts: (token: string) => request<Product[]>('/api/admin/products', undefined, token),
 };

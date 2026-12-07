@@ -18,11 +18,24 @@ export interface Customer {
   email: string;
   deliveryCountry: 'GB' | 'IE';
   orderCurrency: Currency;
+  completedOrdersCount?: number;
+  abandonedOrdersCount?: number;
+}
+
+export interface Admin {
+  id: string;
+  name: string;
+  email: string;
 }
 
 export interface AuthResponse {
   token: string;
   customer: Customer;
+}
+
+export interface AdminAuthResponse {
+  token: string;
+  admin: Admin;
 }
 
 export interface OrderItem {

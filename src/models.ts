@@ -32,6 +32,19 @@ Customer.init({
   abandonedOrdersCount: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
 }, { sequelize, modelName: 'Customer', tableName: 'customers', timestamps: false });
 
+export class Admin extends Model {
+  declare id: string;
+  declare name: string;
+  declare email: string;
+  declare password: string;
+}
+Admin.init({
+  id: { type: DataTypes.STRING, primaryKey: true },
+  name: { type: DataTypes.STRING, allowNull: false },
+  email: { type: DataTypes.STRING, allowNull: false, unique: true },
+  password: { type: DataTypes.STRING, allowNull: false },
+}, { sequelize, modelName: 'Admin', tableName: 'admins', timestamps: false });
+
 export class DiscountCoupon extends Model {
   declare id: string;
   declare code: string;
@@ -52,7 +65,6 @@ export class Product extends Model {
   declare name: string;
   declare shortDescription: string;
   declare inStock: number;
-  declare reservedStock: number;
   declare allowSellingWhenOutOfStock: boolean;
   declare category: Category;
   declare gbpMinor: number | null;
@@ -63,7 +75,6 @@ Product.init({
   name: { type: DataTypes.STRING, allowNull: false },
   shortDescription: { type: DataTypes.TEXT, allowNull: false },
   inStock: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-  reservedStock: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   allowSellingWhenOutOfStock: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   category: { type: DataTypes.ENUM('furniture', 'electronics'), allowNull: true },
   gbpMinor: { type: DataTypes.INTEGER, allowNull: true },
@@ -120,7 +131,6 @@ export class OrderItem extends Model {
   declare lineDiscountMinor: number;
   declare lineTaxMinor: number;
   declare lineTotalMinor: number;
-  declare stockReserved: boolean;
 }
 OrderItem.init({
   id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
@@ -134,7 +144,6 @@ OrderItem.init({
   lineDiscountMinor: { type: DataTypes.INTEGER, allowNull: false },
   lineTaxMinor: { type: DataTypes.INTEGER, allowNull: false },
   lineTotalMinor: { type: DataTypes.INTEGER, allowNull: false },
-  stockReserved: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
 }, { sequelize, modelName: 'OrderItem', tableName: 'order_items', timestamps: false });
 
 export class PaymentAttempt extends Model {

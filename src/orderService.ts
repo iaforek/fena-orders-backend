@@ -24,14 +24,6 @@ function assertLineItems(items: unknown): asserts items is RequestedLine[] {
 
 async function expireOrder(order: Order, transaction: Transaction): Promise<void> {
   if (order.status !== 'pending_payment') return;
-  const items = await OrderItem.findAll({ where: { orderId: order.id, stockReserved: true }, transaction });
-  for (const item of items) {
-    const product = await Product.findByPk(item.productId, { transaction });
-    if (product) {
-      product.reservedStock = Math.max(0, product.reservedStock - item.quantity);
-      await product.save({ transaction });
-    }
-  }
   order.status = 'expired';
   order.paymentStatus = 'expired';
   await order.save({ transaction });
@@ -50,7 +42,7 @@ export async function listProducts() {
     shortDescription: product.shortDescription,
     category: product.category,
     inStock: product.inStock,
-    availableStock: Math.max(0, product.inStock - product.reservedStock),
+    availableStock: product.inStock,
     allowSellingWhenOutOfStock: product.allowSellingWhenOutOfStock,
     priceList: { gbpMinor: product.gbpMinor, eurMinor: product.eurMinor },
   }));
@@ -90,9 +82,7 @@ export async function createOrder(input: CreateOrderInput, authenticatedCustomer
 
     const rawLines = input.items.map((requested) => {
       const product = byId.get(requested.productId)!;
-      const availableStock = Math.max(0, product.inStock - product.reservedStock);
-      const stockReserved = availableStock >= requested.quantity;
-      if (!stockReserved && !product.allowSellingWhenOutOfStock) {
+      if (product.inStock < requested.quantity && !product.allowSellingWhenOutOfStock) {
         throw conflict(`${product.name} does not have enough available stock.`);
       }
       const unitPriceMinor = customer.orderCurrency === 'GBP' ? product.gbpMinor : product.eurMinor;
@@ -101,7 +91,7 @@ export async function createOrder(input: CreateOrderInput, authenticatedCustomer
       }
       if (!Number.isSafeInteger(unitPriceMinor * requested.quantity)) throw badRequest('Order amount exceeds the supported range.');
       return {
-        product, quantity: requested.quantity, unitPriceMinor, stockReserved,
+        product, quantity: requested.quantity, unitPriceMinor,
         lineSubtotalMinor: unitPriceMinor * requested.quantity,
       };
     });
@@ -132,15 +122,11 @@ export async function createOrder(input: CreateOrderInput, authenticatedCustomer
     }, { transaction });
 
     for (const line of lines) {
-      if (line.stockReserved) {
-        line.product.reservedStock += line.quantity;
-        await line.product.save({ transaction });
-      }
       await OrderItem.create({
         orderId: order.id, productId: line.product.id, productName: line.product.name,
         category: line.product.category, quantity: line.quantity, unitPriceMinor: line.unitPriceMinor,
         lineSubtotalMinor: line.lineSubtotalMinor, lineDiscountMinor: line.lineDiscountMinor,
-        lineTaxMinor: line.lineTaxMinor, lineTotalMinor: line.lineTotalMinor, stockReserved: line.stockReserved,
+        lineTaxMinor: line.lineTaxMinor, lineTotalMinor: line.lineTotalMinor,
       }, { transaction });
     }
     return getOrder(order.id, transaction);
@@ -181,6 +167,25 @@ export async function listOrders(authenticatedCustomerId: string, status?: strin
   });
 }
 
+export async function listAllCustomers() {
+  return Customer.findAll({
+    attributes: ['id', 'name', 'email', 'deliveryCountry', 'orderCurrency', 'completedOrdersCount', 'abandonedOrdersCount'],
+    order: [['name', 'ASC']],
+  });
+}
+
+export async function listAllOrders() {
+  return Order.findAll({
+    include: [
+      { model: OrderItem, as: 'items' },
+      { model: PaymentAttempt, as: 'paymentAttempts' },
+      { model: Refund, as: 'refunds' },
+      { model: EmailOutbox, as: 'emailNotifications', attributes: { exclude: ['payload'] } },
+    ],
+    order: [['createdAt', 'DESC']],
+  });
+}
+
 export async function recordPaymentAttempt(id: string, input: PaymentInput, authenticatedCustomerId: string): Promise<Order> {
   if (!input || typeof input !== 'object' || !['succeeded', 'failed'].includes(input.outcome)) {
     throw badRequest('outcome must be "succeeded" or "failed".');
@@ -194,15 +199,23 @@ export async function recordPaymentAttempt(id: string, input: PaymentInput, auth
       return null;
     }
 
+    const items = await OrderItem.findAll({ where: { orderId: order.id }, transaction });
+    if (input.outcome === 'succeeded') {
+      for (const item of items) {
+        const product = await Product.findByPk(item.productId, { transaction });
+        if (!product) throw notFound(`Product ${item.productId} was not found.`);
+        if (!product.allowSellingWhenOutOfStock && product.inStock < item.quantity) {
+          throw conflict(`${product.name} no longer has enough stock to complete this order.`);
+        }
+      }
+    }
+
     await PaymentAttempt.create({ orderId: order.id, outcome: input.outcome }, { transaction });
     if (input.outcome === 'failed') return getOrder(order.id, transaction);
 
-    const items = await OrderItem.findAll({ where: { orderId: order.id }, transaction });
     for (const item of items) {
-      if (!item.stockReserved) continue;
       const product = await Product.findByPk(item.productId, { transaction });
       if (product) {
-        product.reservedStock = Math.max(0, product.reservedStock - item.quantity);
         product.inStock = Math.max(0, product.inStock - item.quantity);
         await product.save({ transaction });
       }

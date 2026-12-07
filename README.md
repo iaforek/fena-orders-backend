@@ -28,11 +28,13 @@ npm install
 npm run dev
 ```
 
-Open the web app at `http://localhost:5173`. Vite serves React and proxies `/api` requests to the Express API at `http://localhost:3001`. On each startup the API creates a fresh in-memory SQLite database, synchronises the Sequelize models, and loads `data/customers.json` and `data/products.json`. Restarting the process resets the database and all local orders.
+Open the web app at `http://localhost:5173`. Vite serves React and proxies `/api` requests to the Express API at `http://localhost:3001`. On each startup the API creates a fresh in-memory SQLite database, synchronises the Sequelize models, and loads `data/customers.json`, `data/admin.json`, and `data/products.json`. Restarting the process resets the database and all local orders.
 
 The dev server binds to `0.0.0.0` so you can also open it on a phone connected to the same Wi-Fi: use the laptop's local network IP with port `5173` (for example, `http://192.168.1.20:5173`). The laptop firewall must allow local network connections to that port. The phone's API requests use the same Vite proxy, so port `3001` does not need to be exposed separately.
 
-The UI starts with a sign-in screen. After login it includes the product catalogue, basket and coupon entry, order history and detail, payment success/failure simulation, full refund action, expiry countdown, and email retry simulator. Use **Sign out** to return to login and switch customers. On phones, the basket opens as a bottom sheet and Shop/Orders navigation stays at the bottom of the screen.
+The customer UI starts with a sign-in screen. After login it includes the product catalogue, basket and coupon entry, order history and detail, payment success/failure simulation, full refund action, expiry countdown, and email retry simulator. Stock is deducted only when a payment succeeds; unpaid orders and failed payment attempts leave stock unchanged. The shop refreshes stock after successful payment. Use **Sign out** to return to login and switch customers. On phones, the basket opens as a bottom sheet and Shop/Orders navigation stays at the bottom of the screen.
+
+The separate administrator UI is at `http://localhost:5173/admin` (or `/admin/login`). It displays all customers and orders, opens order details when an order is selected, and shows product stock at `/admin/products`.
 
 To compile the API and frontend assets:
 
@@ -71,6 +73,13 @@ All routes return JSON. Errors have the form `{ "error": { "code": "...", "messa
 | `POST /api/orders/:id/payment-attempts` | Simulate a payment attempt on an owned order |
 | `POST /api/orders/:id/refunds` | Request a full refund for an owned, paid order |
 | `POST /api/simulator/email-failures` | Make the next N email attempts fail temporarily (authenticated) |
+| `POST /api/admin/login` | Log in using the separate account in `data/admin.json` |
+| `GET /api/admin/me` | Return the current administrator |
+| `POST /api/admin/logout` | Invalidate the administrator's demo token |
+| `GET /api/admin/customers` | List all customers (passwords are excluded) |
+| `GET /api/admin/orders` | List all orders |
+| `GET /api/admin/orders/:id` | View an order and its details |
+| `GET /api/admin/products` | List all products and current in-stock counts |
 
 Order endpoints require `Authorization: Bearer <token>`. Get a token by signing in:
 
@@ -111,11 +120,11 @@ Then inspect the order detail. The notification will first show as retrying and 
 - Money is stored as integer minor units. Product prices exclude VAT; order lines snapshot the product name, unit price, discount, tax, and total at creation time.
 - The customer record determines delivery country and currency. The configured VAT rates default to 20% for GB and 23% for IE; they can be overridden with environment variables.
 - One customer-owned, non-expired coupon may be applied. Category coupons discount matching order lines only. A coupon that matches no line is rejected.
-- Available stock is reserved when possible. Reservations are consumed on successful payment and released when an order expires. A product explicitly allowing out-of-stock sales can be ordered without a reservation.
+- Orders are checked against current stock when created and again when payment succeeds. Stock is decremented only after successful payment; failed or unpaid orders do not change stock. A product explicitly allowing out-of-stock sales can be ordered without available stock.
 - Failed payment attempts do not change the order's pending status. An order can be retried until the 10-minute deadline.
 - Expiry and email delivery are background pollers. Payment success writes an email outbox record in the same SQL transaction, so the simulated delivery does not block the payment response. Email failures are retried with backoff and retained in the outbox after the retry limit.
 - A refund is simulated immediately and covers the full paid amount. The product stock is not automatically restored on refund.
-- For this local assessment demo, the sample passwords are intentionally stored as plain text in `data/customers.json`, as requested. Never use real or reused passwords here. Login tokens are held in server memory and are cleared when the API restarts; this is not production authentication. Do not expose the app to an untrusted network.
+- For this local assessment demo, sample passwords are intentionally stored as plain text in `data/customers.json` and `data/admin.json`, as requested. The demo administrator is `admin@example.test` with password `adminpassword1`. Never use real or reused passwords here. Customer and administrator records and login sessions are separate. Login tokens are held in server memory and are cleared when the API restarts; this is not production authentication. Do not expose the app to an untrusted network.
 
 ## Local versus production
 
