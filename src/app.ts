@@ -1,6 +1,7 @@
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { HttpError, badRequest, notFound } from './errors';
+import { currentCustomer, login, logout, requireAuth, tokenFromRequest } from './auth';
 import {
   createOrder, getOrder, listDemoCustomers, listOrders, listProducts,
   recordPaymentAttempt, requestFullRefund,
@@ -20,26 +21,35 @@ app.use(express.json({ limit: '100kb' }));
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', database: 'sqlite-memory' }));
 app.get('/api/products', asyncHandler(async (_req, res) => res.json(await listProducts())));
 app.get('/api/demo/customers', asyncHandler(async (_req, res) => res.json(await listDemoCustomers())));
+app.post('/api/auth/login', asyncHandler(async (req, res) => {
+  res.json(await login(req.body?.email, req.body?.password));
+}));
+app.get('/api/auth/me', requireAuth, asyncHandler(async (req, res) => {
+  res.json(await currentCustomer(req.auth!));
+}));
+app.post('/api/auth/logout', requireAuth, (req, res) => {
+  logout(tokenFromRequest(req));
+  res.status(204).end();
+});
 
-app.post('/api/orders', asyncHandler(async (req, res) => {
-  const order = await createOrder(req.body);
+app.post('/api/orders', requireAuth, asyncHandler(async (req, res) => {
+  const order = await createOrder(req.body, req.auth!.customerId);
   res.status(201).json(order);
 }));
-app.get('/api/orders', asyncHandler(async (req, res) => {
-  const email = typeof req.query.email === 'string' ? req.query.email : undefined;
+app.get('/api/orders', requireAuth, asyncHandler(async (req, res) => {
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-  res.json(await listOrders({ email, status }));
+  res.json(await listOrders(req.auth!.customerId, status));
 }));
-app.get('/api/orders/:id', asyncHandler(async (req, res) => res.json(await getOrder(routeId(req.params.id)))));
-app.post('/api/orders/:id/payment-attempts', asyncHandler(async (req, res) => {
-  res.json(await recordPaymentAttempt(routeId(req.params.id), req.body));
+app.get('/api/orders/:id', requireAuth, asyncHandler(async (req, res) => res.json(await getOrder(routeId(req.params.id), undefined, req.auth!.customerId))));
+app.post('/api/orders/:id/payment-attempts', requireAuth, asyncHandler(async (req, res) => {
+  res.json(await recordPaymentAttempt(routeId(req.params.id), req.body, req.auth!.customerId));
 }));
-app.post('/api/orders/:id/refunds', asyncHandler(async (req, res) => {
-  res.json(await requestFullRefund(routeId(req.params.id)));
+app.post('/api/orders/:id/refunds', requireAuth, asyncHandler(async (req, res) => {
+  res.json(await requestFullRefund(routeId(req.params.id), req.auth!.customerId));
 }));
 
 // Local assessment helper: the next N simulated email deliveries fail, then retry normally.
-app.post('/api/simulator/email-failures', asyncHandler(async (req, res) => {
+app.post('/api/simulator/email-failures', requireAuth, asyncHandler(async (req, res) => {
   const failures = Number(req.body?.count);
   if (!Number.isInteger(failures) || failures < 0 || failures > 20) throw badRequest('count must be a whole number between 0 and 20.');
   simulateNextEmailFailures(failures);

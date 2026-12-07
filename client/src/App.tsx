@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api } from './api';
 import type { Category, Customer, Order, Product } from './types';
 
@@ -16,8 +16,13 @@ const statusLabel = (status: string) => status.replace(/_/g, ' ');
 
 export default function App() {
   const [products, setProducts] = useState<Product[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [email, setEmail] = useState('ana@example.test');
+  const [customer, setCustomer] = useState<Customer | null>(null);
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem('fena-demo-token'));
+  const [loginEmail, setLoginEmail] = useState('ana@example.test');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
   const [cart, setCart] = useState<Cart>({});
   const [couponCode, setCouponCode] = useState('');
   const [tab, setTab] = useState<Tab>('shop');
@@ -31,7 +36,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const customer = customers.find((item) => item.email.toLowerCase() === email.trim().toLowerCase());
+  const email = customer?.email ?? '';
   const currency = customer?.orderCurrency ?? 'GBP';
   const selectedOrder = orders.find((order) => order.id === selectedOrderId) ?? null;
   const cartCount = Object.values(cart).reduce((sum, quantity) => sum + quantity, 0);
@@ -47,33 +52,38 @@ export default function App() {
   }, 0);
 
   const loadOrders = useCallback(async () => {
-    if (!email.trim()) { setOrders([]); return; }
+    if (!token) { setOrders([]); return; }
     try {
-      const result = await api.orders(email.trim());
+      const result = await api.orders(token);
       setOrders(result);
       setSelectedOrderId((current) => current && result.some((item) => item.id === current) ? current : result[0]?.id ?? null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not load orders.');
     }
-  }, [email]);
+  }, [token]);
 
   useEffect(() => {
-    Promise.all([api.products(), api.customers()])
-      .then(([productRows, customerRows]) => {
-        setProducts(productRows);
-        setCustomers(customerRows);
-        if (customerRows[0]) setEmail(customerRows[0].email);
-      })
+    api.products()
+      .then((productRows) => setProducts(productRows))
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Could not connect to the Orders API.'))
       .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
-    if (tab !== 'orders' || !email.trim()) return;
+    if (!token) { setCustomer(null); setAuthLoading(false); return; }
+    setAuthLoading(true);
+    api.me(token)
+      .then((signedInCustomer) => { setCustomer(signedInCustomer); setLoginEmail(signedInCustomer.email); })
+      .catch(() => { localStorage.removeItem('fena-demo-token'); setToken(null); setCustomer(null); })
+      .finally(() => setAuthLoading(false));
+  }, [token]);
+
+  useEffect(() => {
+    if (tab !== 'orders' || !token) return;
     void loadOrders();
     const timer = window.setInterval(() => { void loadOrders(); }, 4_000);
     return () => window.clearInterval(timer);
-  }, [loadOrders, tab, email]);
+  }, [loadOrders, tab, token]);
 
   useEffect(() => {
     if (!notice) return;
@@ -99,12 +109,12 @@ export default function App() {
 
   const placeOrder = async () => {
     setError('');
-    if (!email.trim()) { setError('Enter the email address of an existing customer.'); return; }
+    if (!customer || !token) { setError('Log in with an existing customer account first.'); return; }
     if (cartCount < 1) { setError('Add at least one product to your basket.'); return; }
     setPlacingOrder(true);
     try {
-      const created = await api.createOrder({
-        email: email.trim(),
+      const created = await api.createOrder(token, {
+        email: customer.email,
         items: Object.entries(cart).map(([productId, quantity]) => ({ productId, quantity })),
         ...(couponCode.trim() ? { couponCode: couponCode.trim() } : {}),
       });
@@ -123,7 +133,8 @@ export default function App() {
   };
 
   const refreshOne = async (id: string) => {
-    const updated = await api.order(id);
+    if (!token) return;
+    const updated = await api.order(id, token);
     setOrders((current) => [updated, ...current.filter((item) => item.id !== id)]);
     return updated;
   };
@@ -133,7 +144,8 @@ export default function App() {
     setWorking(true);
     setError('');
     try {
-      const updated = await api.pay(selectedOrder.id, outcome);
+      if (!token) return;
+      const updated = await api.pay(selectedOrder.id, outcome, token);
       setOrders((current) => current.map((item) => item.id === updated.id ? updated : item));
       setNotice(outcome === 'succeeded' ? 'Payment simulated successfully.' : 'Payment declined. You can try again before the order expires.');
       window.setTimeout(() => { void refreshOne(updated.id).catch(() => undefined); }, 2_500);
@@ -151,7 +163,8 @@ export default function App() {
     setWorking(true);
     setError('');
     try {
-      const updated = await api.refund(selectedOrder.id);
+      if (!token) return;
+      const updated = await api.refund(selectedOrder.id, token);
       setOrders((current) => current.map((item) => item.id === updated.id ? updated : item));
       setNotice('Full refund simulated.');
     } catch (reason) {
@@ -162,12 +175,46 @@ export default function App() {
   };
 
   const simulateEmailFailure = async () => {
+    if (!token) return;
     try {
-      await api.simulateEmailFailures(1);
+      await api.simulateEmailFailures(1, token);
       setNotice('The next confirmation email attempt will fail once, then retry.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not configure the email simulation.');
     }
+  };
+
+  const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLoginError('');
+    setLoginBusy(true);
+    try {
+      const result = await api.login(loginEmail, loginPassword);
+      localStorage.setItem('fena-demo-token', result.token);
+      setCustomer(result.customer);
+      setToken(result.token);
+      setLoginEmail(result.customer.email);
+      setLoginPassword('');
+      setError('');
+    } catch (reason) {
+      setLoginError(reason instanceof Error ? reason.message : 'Could not log in.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const signOut = async () => {
+    const activeToken = token;
+    localStorage.removeItem('fena-demo-token');
+    setToken(null);
+    setCustomer(null);
+    setOrders([]);
+    setSelectedOrderId(null);
+    setCart({});
+    setCouponCode('');
+    setTab('shop');
+    setBasketOpen(false);
+    if (activeToken) { try { await api.logout(activeToken); } catch { /* local logout still completes if the API has restarted */ } }
   };
 
   const cartPanel = (
@@ -176,8 +223,6 @@ export default function App() {
       cart={cart}
       currency={currency}
       email={email}
-      setEmail={setEmail}
-      customers={customers}
       couponCode={couponCode}
       setCouponCode={setCouponCode}
       cartSubtotal={cartSubtotal}
@@ -186,6 +231,21 @@ export default function App() {
       onPlaceOrder={placeOrder}
     />
   );
+
+  if (authLoading) {
+    return <div className="auth-loading"><span className="spinner" /> Checking your session…</div>;
+  }
+  if (!customer || !token) {
+    return <LoginScreen
+      email={loginEmail}
+      password={loginPassword}
+      error={loginError}
+      busy={loginBusy}
+      setEmail={setLoginEmail}
+      setPassword={setLoginPassword}
+      onSubmit={handleLogin}
+    />;
+  }
 
   return (
     <div className="app-shell">
@@ -201,6 +261,7 @@ export default function App() {
         <div className="topbar-user" title={customer?.name ?? email}>
           <span className="avatar">{(customer?.name ?? email ?? 'G').slice(0, 1).toUpperCase()}</span>
           <span className="user-name">{customer?.name ?? 'Guest'}</span>
+          <button className="signout-button" onClick={() => void signOut()}><span>↪</span> Sign out</button>
         </div>
       </header>
 
@@ -257,9 +318,7 @@ export default function App() {
         ) : (
           <section className="orders-layout">
             <aside className="order-list-panel">
-              <div className="panel-heading"><div><h2>Order history</h2><p>For the customer email below</p></div><button className="icon-button" onClick={() => void loadOrders()} aria-label="Refresh order list">↻</button></div>
-              <label className="field-label" htmlFor="orders-email">Customer email</label>
-              <input id="orders-email" className="text-input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" />
+              <div className="panel-heading"><div><h2>Order history</h2><p>Signed in as {email}</p></div><button className="icon-button" onClick={() => void loadOrders()} aria-label="Refresh order list">↻</button></div>
               <div className="order-list">
                 {orders.length === 0 ? <div className="empty-orders"><span>▤</span><strong>No orders yet</strong><p>Create an order from the shop to see it here.</p><button className="text-button" onClick={() => setTab('shop')}>Browse products <span>→</span></button></div> : orders.map((order) => (
                   <button key={order.id} className={selectedOrderId === order.id ? 'order-row selected' : 'order-row'} onClick={() => setSelectedOrderId(order.id)}>
@@ -298,8 +357,8 @@ export default function App() {
 }
 
 function CartPanel(props: {
-  products: Product[]; cart: Cart; currency: 'GBP' | 'EUR'; email: string; setEmail: (value: string) => void;
-  customers: Customer[]; couponCode: string; setCouponCode: (value: string) => void; cartSubtotal: number;
+  products: Product[]; cart: Cart; currency: 'GBP' | 'EUR'; email: string;
+  couponCode: string; setCouponCode: (value: string) => void; cartSubtotal: number;
   placingOrder: boolean; onQuantity: (productId: string, delta: number) => void; onPlaceOrder: () => void;
 }) {
   const rows = Object.entries(props.cart).map(([id, quantity]) => ({ product: props.products.find((item) => item.id === id), quantity })).filter((row) => row.product);
@@ -325,14 +384,62 @@ function CartPanel(props: {
       )}
       <div className="checkout-fields">
         <label className="field-label" htmlFor="checkout-email">Customer email</label>
-        <input id="checkout-email" className="text-input" type="email" list="demo-customer-emails" value={props.email} onChange={(event) => props.setEmail(event.target.value)} placeholder="name@example.com" />
-        <datalist id="demo-customer-emails">{props.customers.map((item) => <option value={item.email} key={item.id}>{item.name}</option>)}</datalist>
-        <small>Use an existing customer email from the sample data.</small>
+        <input id="checkout-email" className="text-input" type="email" value={props.email} readOnly />
+        <small>This order will be created for the signed-in customer.</small>
       </div>
       <button className="checkout-button" disabled={rows.length === 0 || props.placingOrder} onClick={props.onPlaceOrder}>
         {props.placingOrder ? <><span className="spinner small" /> Creating order…</> : <>Continue to payment <span>→</span></>}
       </button>
       <p className="secure-note"><span>◈</span> Payment is simulated. No payment details are collected.</p>
+    </div>
+  );
+}
+
+const demoAccounts = [
+  { name: 'Ana Murphy', email: 'ana@example.test', password: 'testpassword1', country: 'United Kingdom' },
+  { name: 'Liam Byrne', email: 'liam@example.test', password: 'testpassword2', country: 'Ireland' },
+  { name: 'Mia Campbell', email: 'mia@example.test', password: 'testpassword3', country: 'United Kingdom' },
+];
+
+function LoginScreen(props: {
+  email: string; password: string; error: string; busy: boolean;
+  setEmail: (value: string) => void; setPassword: (value: string) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const [showPassword, setShowPassword] = useState(false);
+  return (
+    <div className="login-shell">
+      <header className="login-topbar"><a className="brand" href="#login"><span className="brand-mark">f</span><span>fena</span></a><span className="login-demo-pill"><span className="status-dot" /> Local assessment demo</span></header>
+      <main className="login-main">
+        <section className="login-intro">
+          <p className="eyebrow">CUSTOMER CHECKOUT</p>
+          <h1>Welcome back.</h1>
+          <p>Sign in to browse products, simulate checkout and manage your orders.</p>
+          <div className="login-illustration" aria-hidden="true"><div className="login-art-card"><span>f</span><i /><i /><i /></div><div className="login-art-circle" /><div className="login-art-spark">✦</div></div>
+          <div className="login-points"><span><b>✓</b> Your own customer profile</span><span><b>✓</b> Orders stay separate by account</span></div>
+        </section>
+        <section className="login-card">
+          <div className="login-card-heading"><span className="login-lock">⌑</span><div><h2>Sign in</h2><p>Use one of the sample customer accounts.</p></div></div>
+          <form onSubmit={props.onSubmit}>
+            <label className="field-label" htmlFor="login-email">Email address</label>
+            <input id="login-email" className="text-input login-input" type="email" autoComplete="username" required value={props.email} onChange={(event) => props.setEmail(event.target.value)} placeholder="you@example.com" />
+            <label className="field-label password-label" htmlFor="login-password">Password</label>
+            <div className="password-input-wrap"><input id="login-password" className="text-input login-input" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={props.password} onChange={(event) => props.setPassword(event.target.value)} placeholder="Enter your password" /><button type="button" className="show-password" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button></div>
+            {props.error && <div className="login-error" role="alert">{props.error}</div>}
+            <button className="login-submit" type="submit" disabled={props.busy}>{props.busy ? <><span className="spinner small" /> Signing in…</> : <>Continue <span>→</span></>}</button>
+          </form>
+          <div className="demo-account-heading"><span>DEMO ACCOUNTS</span><i /></div>
+          <div className="demo-account-list">{demoAccounts.map((account) => (
+            <button className="demo-account" type="button" key={account.email} onClick={() => { props.setEmail(account.email); props.setPassword(account.password); }}>
+              <span className="demo-avatar">{account.name.slice(0, 1)}</span>
+              <span className="demo-account-main"><strong>{account.name}</strong><small>{account.email}</small></span>
+              <span className="demo-account-side"><small>{account.country}</small><code>{account.password}</code></span>
+            </button>
+          ))}</div>
+          <p className="login-footnote">These sample credentials are stored in the local JSON seed file. This is a demo login, not production authentication.</p>
+        </section>
+      </main>
+      <footer className="login-footer">Fena Orders <span>·</span> Local application</footer>
     </div>
   );
 }

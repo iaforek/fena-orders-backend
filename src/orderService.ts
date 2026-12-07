@@ -60,7 +60,7 @@ export async function listDemoCustomers() {
   return Customer.findAll({ attributes: ['id', 'name', 'email', 'deliveryCountry', 'orderCurrency'] });
 }
 
-export async function createOrder(input: CreateOrderInput): Promise<Order> {
+export async function createOrder(input: CreateOrderInput, authenticatedCustomerId: string): Promise<Order> {
   if (!input || typeof input !== 'object') throw badRequest('A JSON order payload is required.');
   if (typeof input.email !== 'string' || !input.email.trim()) throw badRequest('Customer email is required.');
   if (input.couponCode !== undefined && typeof input.couponCode !== 'string') throw badRequest('couponCode must be a string.');
@@ -68,8 +68,9 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const email = input.email.trim().toLowerCase();
 
   return sequelize.transaction(async (transaction) => {
-    const customer = await Customer.findOne({ where: { email }, transaction });
+    const customer = await Customer.findByPk(authenticatedCustomerId, { transaction });
     if (!customer) throw notFound('No existing customer has that email address.');
+    if (customer.email.toLowerCase() !== email) throw badRequest('The checkout email must match the logged-in customer.');
 
     let coupon: DiscountCoupon | null = null;
     if (input.couponCode?.trim()) {
@@ -146,8 +147,10 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   });
 }
 
-export async function getOrder(id: string, transaction?: Transaction): Promise<Order> {
-  const order = await Order.findByPk(id, {
+export async function getOrder(id: string, transaction?: Transaction, authenticatedCustomerId?: string): Promise<Order> {
+  const where = authenticatedCustomerId ? { id, customerId: authenticatedCustomerId } : { id };
+  const order = await Order.findOne({
+    where,
     include: [
       { model: OrderItem, as: 'items' },
       { model: PaymentAttempt, as: 'paymentAttempts' },
@@ -160,12 +163,11 @@ export async function getOrder(id: string, transaction?: Transaction): Promise<O
   return order;
 }
 
-export async function listOrders(filters: { email?: string; status?: string }) {
-  const where: Record<string, unknown> = {};
-  if (filters.email) where.customerEmail = filters.email.trim().toLowerCase();
-  if (filters.status) {
-    if (!['pending_payment', 'confirmed', 'expired', 'refunded'].includes(filters.status)) throw badRequest('Invalid order status filter.');
-    where.status = filters.status;
+export async function listOrders(authenticatedCustomerId: string, status?: string) {
+  const where: Record<string, unknown> = { customerId: authenticatedCustomerId };
+  if (status) {
+    if (!['pending_payment', 'confirmed', 'expired', 'refunded'].includes(status)) throw badRequest('Invalid order status filter.');
+    where.status = status;
   }
   return Order.findAll({
     where,
@@ -179,13 +181,13 @@ export async function listOrders(filters: { email?: string; status?: string }) {
   });
 }
 
-export async function recordPaymentAttempt(id: string, input: PaymentInput): Promise<Order> {
+export async function recordPaymentAttempt(id: string, input: PaymentInput, authenticatedCustomerId: string): Promise<Order> {
   if (!input || typeof input !== 'object' || !['succeeded', 'failed'].includes(input.outcome)) {
     throw badRequest('outcome must be "succeeded" or "failed".');
   }
   const result = await sequelize.transaction(async (transaction) => {
     const order = await Order.findByPk(id, { transaction });
-    if (!order) throw notFound('Order not found.');
+    if (!order || order.customerId !== authenticatedCustomerId) throw notFound('Order not found.');
     if (order.status !== 'pending_payment') throw conflict(`Cannot pay an order with status ${order.status}.`);
     if (order.expiresAt.getTime() <= Date.now()) {
       await expireOrder(order, transaction);
@@ -234,10 +236,10 @@ export async function recordPaymentAttempt(id: string, input: PaymentInput): Pro
   return result;
 }
 
-export async function requestFullRefund(id: string): Promise<Order> {
+export async function requestFullRefund(id: string, authenticatedCustomerId: string): Promise<Order> {
   return sequelize.transaction(async (transaction) => {
     const order = await Order.findByPk(id, { transaction });
-    if (!order) throw notFound('Order not found.');
+    if (!order || order.customerId !== authenticatedCustomerId) throw notFound('Order not found.');
     if (order.status !== 'confirmed' || order.paymentStatus !== 'paid') throw conflict('Only successfully paid orders can be refunded.');
     await Refund.create({ orderId: order.id, amountMinor: order.totalMinor, status: 'succeeded' }, { transaction });
     order.status = 'refunded';

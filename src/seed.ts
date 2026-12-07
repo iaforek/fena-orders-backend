@@ -4,7 +4,7 @@ import { Customer, DiscountCoupon, Product } from './models';
 
 type CouponSeed = { code: string; expired: boolean; discountPercentage: number; category: 'furniture' | 'electronics' | null };
 type CustomerSeed = {
-  id: string; name: string; email: string; deliveryCountry: 'GB' | 'IE'; orderCurrency: 'GBP' | 'EUR';
+  id: string; name: string; email: string; password: string; deliveryCountry: 'GB' | 'IE'; orderCurrency: 'GBP' | 'EUR';
   completedOrdersCount: number; abandonedOrdersCount: number; discountCoupons: CouponSeed[];
 };
 type ProductSeed = {
@@ -22,7 +22,7 @@ export async function seedDatabase(): Promise<void> {
   const products = readData<ProductSeed[]>('products.json');
   for (const seed of customers) {
     const customer = await Customer.create({
-      id: seed.id, name: seed.name, email: seed.email.toLowerCase(),
+      id: seed.id, name: seed.name, email: seed.email.toLowerCase(), password: seed.password,
       deliveryCountry: seed.deliveryCountry, orderCurrency: seed.orderCurrency,
       completedOrdersCount: seed.completedOrdersCount, abandonedOrdersCount: seed.abandonedOrdersCount,
     });

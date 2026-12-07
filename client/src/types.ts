@@ -20,6 +20,11 @@ export interface Customer {
   orderCurrency: Currency;
 }
 
+export interface AuthResponse {
+  token: string;
+  customer: Customer;
+}
+
 export interface OrderItem {
   id: string;
   productId: string;

@@ -1,4 +1,4 @@
-# Fena Orders API (local full-stack project)
+# Fena Orders
 
 A local React and Express application for the Orders module in the Fena full-stack assessment. The API uses Sequelize models over SQLite and loads sample customers and products whenever the server starts.
 
@@ -32,7 +32,7 @@ Open the web app at `http://localhost:5173`. Vite serves React and proxies `/api
 
 The dev server binds to `0.0.0.0` so you can also open it on a phone connected to the same Wi-Fi: use the laptop's local network IP with port `5173` (for example, `http://192.168.1.20:5173`). The laptop firewall must allow local network connections to that port. The phone's API requests use the same Vite proxy, so port `3001` does not need to be exposed separately.
 
-The UI includes the product catalogue, customer email field, basket and coupon entry, order history and detail, payment success/failure simulation, full refund action, expiry countdown, and email retry simulator. On phones, the basket opens as a bottom sheet and Shop/Orders navigation stays at the bottom of the screen.
+The UI starts with a sign-in screen. After login it includes the product catalogue, basket and coupon entry, order history and detail, payment success/failure simulation, full refund action, expiry countdown, and email retry simulator. Use **Sign out** to return to login and switch customers. On phones, the basket opens as a bottom sheet and Shop/Orders navigation stays at the bottom of the screen.
 
 To compile the API and frontend assets:
 
@@ -46,11 +46,11 @@ Optional: copy `.env.example` to `.env` and adjust the port, expiry window, or V
 
 ## Sample customers
 
-| Email               | Country and currency | Coupons                    |
-| ------------------- | -------------------- | -------------------------- |
-| `ana@example.test`  | GB / GBP             | `WELCOME10`, `FURNITURE15` |
-| `liam@example.test` | IE / EUR             | `TECH5`                    |
-| `mia@example.test`  | GB / GBP             | none                       |
+| Email | Country and currency | Coupons |
+|---|---|---|
+| `ana@example.test` / `testpassword1` | GB / GBP | `WELCOME10`, `FURNITURE15` |
+| `liam@example.test` / `testpassword2` | IE / EUR | `TECH5` |
+| `mia@example.test` / `testpassword3` | GB / GBP | none |
 
 The fixture data is illustrative because the assessment PDF did not include separate customer/product data files. Edit the JSON files to change it.
 
@@ -58,23 +58,33 @@ The fixture data is illustrative because the assessment PDF did not include sepa
 
 All routes return JSON. Errors have the form `{ "error": { "code": "...", "message": "..." } }`.
 
-| Method and route                         | Description                                                     |
-| ---------------------------------------- | --------------------------------------------------------------- |
-| `GET /api/health`                        | Server and database status                                      |
-| `GET /api/products`                      | Products, currency price lists, and available stock             |
-| `GET /api/demo/customers`                | Seeded customer choices for a local demo UI                     |
-| `POST /api/orders`                       | Create an order                                                 |
-| `GET /api/orders?email=ana@example.test` | List orders, optionally filtered by customer email              |
-| `GET /api/orders/:id`                    | Order detail, payment attempts, refund, and notification status |
-| `POST /api/orders/:id/payment-attempts`  | Simulate a payment attempt                                      |
-| `POST /api/orders/:id/refunds`           | Request a full refund for a paid order                          |
-| `POST /api/simulator/email-failures`     | Make the next N email attempts fail temporarily                 |
+| Method and route | Description |
+|---|---|
+| `GET /api/health` | Server and database status |
+| `GET /api/products` | Products, currency price lists, and available stock |
+| `POST /api/auth/login` | Log in with a seeded customer email and password; returns a demo bearer token |
+| `GET /api/auth/me` | Return the currently authenticated customer |
+| `POST /api/auth/logout` | Invalidate the current demo token |
+| `POST /api/orders` | Create an order for the logged-in customer |
+| `GET /api/orders` | List only the logged-in customer's orders |
+| `GET /api/orders/:id` | View an owned order, payment attempts, refund, and notification status |
+| `POST /api/orders/:id/payment-attempts` | Simulate a payment attempt on an owned order |
+| `POST /api/orders/:id/refunds` | Request a full refund for an owned, paid order |
+| `POST /api/simulator/email-failures` | Make the next N email attempts fail temporarily (authenticated) |
+
+Order endpoints require `Authorization: Bearer <token>`. Get a token by signing in:
+
+```bash
+curl -X POST http://localhost:3001/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ana@example.test","password":"testpassword1"}'
+```
 
 Create an order:
 
 ```bash
 curl -X POST http://localhost:3001/api/orders \
-  -H 'Content-Type: application/json' \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_FROM_LOGIN' \
   -d '{"email":"ana@example.test","items":[{"productId":"prod-chair-001","quantity":2}],"couponCode":"FURNITURE15"}'
 ```
 
@@ -82,7 +92,7 @@ The response contains the generated order `id`. Use it for the payment simulatio
 
 ```bash
 curl -X POST http://localhost:3001/api/orders/ORDER_ID/payment-attempts \
-  -H 'Content-Type: application/json' \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_FROM_LOGIN' \
   -d '{"outcome":"succeeded"}'
 ```
 
@@ -90,7 +100,7 @@ Set one simulated email failure before completing payment to see outbox retry be
 
 ```bash
 curl -X POST http://localhost:3001/api/simulator/email-failures \
-  -H 'Content-Type: application/json' \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer TOKEN_FROM_LOGIN' \
   -d '{"count":1}'
 ```
 
@@ -105,7 +115,7 @@ Then inspect the order detail. The notification will first show as retrying and 
 - Failed payment attempts do not change the order's pending status. An order can be retried until the 10-minute deadline.
 - Expiry and email delivery are background pollers. Payment success writes an email outbox record in the same SQL transaction, so the simulated delivery does not block the payment response. Email failures are retried with backoff and retained in the outbox after the retry limit.
 - A refund is simulated immediately and covers the full paid amount. The product stock is not automatically restored on refund.
-- There is no authentication in this local assessment API. Do not expose it to an untrusted network.
+- For this local assessment demo, the sample passwords are intentionally stored as plain text in `data/customers.json`, as requested. Never use real or reused passwords here. Login tokens are held in server memory and are cleared when the API restarts; this is not production authentication. Do not expose the app to an untrusted network.
 
 ## Local versus production
 
@@ -120,5 +130,5 @@ src/models.ts  Sequelize models and associations
 src/orderService.ts  order, payment, stock, refund, and expiry rules
 src/workers.ts background expiry and email-outbox workers
 src/server.ts startup and graceful shutdown
-client/        React app, responsive styles, and Vite configuration
+client/        React app, sign-in screen, responsive styles, and Vite configuration
 ```

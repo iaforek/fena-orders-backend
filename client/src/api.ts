@@ -1,25 +1,30 @@
-import type { ApiError, Customer, Order, Product } from './types';
+import type { ApiError, AuthResponse, Customer, Order, Product } from './types';
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
+async function request<T>(url: string, init?: RequestInit, token?: string): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  new Headers(init?.headers).forEach((value, key) => { headers[key] = value; });
+  if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(url, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    headers,
   });
-  const body = await response.json() as T & ApiError;
-  if (!response.ok) throw new Error(body.error?.message ?? `Request failed (${response.status}).`);
-  return body;
+  const body = response.status === 204 ? undefined : await response.json() as T & ApiError;
+  if (!response.ok) throw new Error(body?.error?.message ?? `Request failed (${response.status}).`);
+  return body as T;
 }
 
 export const api = {
   products: () => request<Product[]>('/api/products'),
-  customers: () => request<Customer[]>('/api/demo/customers'),
-  orders: (email: string) => request<Order[]>(`/api/orders?email=${encodeURIComponent(email)}`),
-  order: (id: string) => request<Order>(`/api/orders/${id}`),
-  createOrder: (payload: { email: string; items: { productId: string; quantity: number }[]; couponCode?: string }) =>
-    request<Order>('/api/orders', { method: 'POST', body: JSON.stringify(payload) }),
-  pay: (id: string, outcome: 'succeeded' | 'failed') =>
-    request<Order>(`/api/orders/${id}/payment-attempts`, { method: 'POST', body: JSON.stringify({ outcome }) }),
-  refund: (id: string) => request<Order>(`/api/orders/${id}/refunds`, { method: 'POST', body: '{}' }),
-  simulateEmailFailures: (count: number) =>
-    request<{ nextDeliveryFailures: number }>('/api/simulator/email-failures', { method: 'POST', body: JSON.stringify({ count }) }),
+  login: (email: string, password: string) => request<AuthResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  me: (token: string) => request<Customer>('/api/auth/me', undefined, token),
+  logout: (token: string) => request<void>('/api/auth/logout', { method: 'POST' }, token),
+  orders: (token: string) => request<Order[]>('/api/orders', undefined, token),
+  order: (id: string, token: string) => request<Order>(`/api/orders/${id}`, undefined, token),
+  createOrder: (token: string, payload: { email: string; items: { productId: string; quantity: number }[]; couponCode?: string }) =>
+    request<Order>('/api/orders', { method: 'POST', body: JSON.stringify(payload) }, token),
+  pay: (id: string, outcome: 'succeeded' | 'failed', token: string) =>
+    request<Order>(`/api/orders/${id}/payment-attempts`, { method: 'POST', body: JSON.stringify({ outcome }) }, token),
+  refund: (id: string, token: string) => request<Order>(`/api/orders/${id}/refunds`, { method: 'POST', body: '{}' }, token),
+  simulateEmailFailures: (count: number, token: string) =>
+    request<{ nextDeliveryFailures: number }>('/api/simulator/email-failures', { method: 'POST', body: JSON.stringify({ count }) }, token),
 };

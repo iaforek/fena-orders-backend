@@ -13,6 +13,7 @@ export class Customer extends Model {
   declare id: string;
   declare name: string;
   declare email: string;
+  declare password: string;
   declare deliveryCountry: Country;
   declare orderCurrency: Currency;
   declare completedOrdersCount: number;
@@ -24,6 +25,7 @@ Customer.init({
   id: { type: DataTypes.STRING, primaryKey: true },
   name: { type: DataTypes.STRING, allowNull: false },
   email: { type: DataTypes.STRING, allowNull: false, unique: true },
+  password: { type: DataTypes.STRING, allowNull: false },
   deliveryCountry: { type: DataTypes.ENUM('GB', 'IE'), allowNull: false },
   orderCurrency: { type: DataTypes.ENUM('GBP', 'EUR'), allowNull: false },
   completedOrdersCount: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
