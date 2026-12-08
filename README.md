@@ -42,6 +42,25 @@ To compile the API and frontend assets:
 npm run build
 ```
 
+## Run the tests
+
+The tests use Node's built-in test runner. The API integration suite sends HTTP requests directly to the exported Express app with Supertest, and uses the real in-memory SQLite database. It reinitialises and reseeds the database before each integration case, so you do not need to start the development server separately.
+
+From the project root, run all backend tests:
+
+```bash
+npm test
+```
+
+Run only the small unit suite or only the API integration suite:
+
+```bash
+npm run test:unit
+npm run test:integration
+```
+
+Each command compiles the TypeScript API first. The unit tests check that customer and admin response mappers exclude passwords. The integration tests cover authentication boundaries, customer/admin access, order validation and totals, failed and successful payment stock behaviour, insufficient stock at payment time, and expiry. These are backend tests; the React UI does not yet have a separate component or browser test suite.
+
 `npm start` starts only the compiled Express API; use `npm run dev` for the full interactive local app.
 
 Optional: copy `.env.example` to `.env` and adjust the port, expiry window, or VAT rates.

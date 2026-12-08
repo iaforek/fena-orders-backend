@@ -4,13 +4,18 @@
   "private": true,
   "description": "Local Express and Sequelize backend for the Fena Orders assessment",
   "main": "dist/server.js",
-  "workspaces": ["client"],
+  "workspaces": [
+    "client"
+  ],
   "scripts": {
     "dev": "npm run build:api && concurrently --kill-others-on-fail -n API,WEB -c blue,green \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "node dist/server.js",
     "dev:web": "npm run dev --workspace client",
     "build:api": "tsc -p tsconfig.json",
     "build": "npm run build:api && npm run build --workspace client",
+    "test": "npm run build:api && node --test tests/unit/public-auth-mappers.test.cjs tests/integration/orders-api.test.cjs",
+    "test:unit": "npm run build:api && node --test tests/unit/public-auth-mappers.test.cjs",
+    "test:integration": "npm run build:api && node --test tests/integration/orders-api.test.cjs",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
@@ -25,7 +30,9 @@
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
     "@types/node": "^22.13.4",
+    "@types/supertest": "^7.2.1",
     "concurrently": "^9.1.2",
+    "supertest": "^7.3.2",
     "typescript": "^5.7.3"
   },
   "engines": {
